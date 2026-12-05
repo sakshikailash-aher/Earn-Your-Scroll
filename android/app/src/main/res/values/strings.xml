@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Earn Your Scroll</string>
+    <string name="monitor_channel_name">Scroll Guard</string>
+    <string name="monitor_channel_description">Monitors Instagram and YouTube to show the Earn Your Scroll gate.</string>
+    <string name="monitor_notification_title">Earn Your Scroll Active</string>
+    <string name="monitor_notification_text">Instagram and YouTube guard is active.</string>
+</resources>

@@ -1,0 +1,30 @@
+Ek Android app banao (Kotlin + Jetpack Compose) jiska naam "Earn Your Scroll" hai.
+
+IDEA:
+Student jab bore ya stressed hoke reels kholti hai, to app use rok ke ek game khelne ko kehta hai. Game khelne se reels ka time kamata hai.
+
+RULES:
+1. Roz reels time 0 minute se start hota hai.
+2. Jab user Instagram ya YouTube Shorts khole, to full-screen overlay aaye: "Pehle ek game khelo."
+3. User 2 options mein se choose kare: Normal game ya Study game.
+4. Har game = 5 minute reels time.
+5. Ek din mein maximum 6 games (yaani 30 minute reels).
+6. 6 mein se kam se kam 3 study games hone chahiye.
+7. Game ke baad "Ab 25 minute padhai karo" timer chale. Timer ke baad hi agla game ya reels.
+
+GAMES:
+- 1 normal game: 2 minute ka simple puzzle.
+- 1 study game: MCQ quiz jisme user apne sawal khud add kare. Points tab milein jab 70% answers sahi hon.
+
+TECHNICAL:
+- Instagram/YouTube khula hai ya nahi, ye UsageStatsManager se detect karo.
+- Overlay ke liye SYSTEM_ALERT_WINDOW permission use karo.
+
+DELIVERABLES:
+- Complete code
+- Run karne ke steps (real Android phone pe)
+- Kaunsi permissions chahiye aur kaise on karni hain
+
+Pehle sirf overlay wala part banao. Jab wo chal jaye, tab games aur timer add karna.
+aap pura plan banake implement karna ha taki jab mwin ok bolu toh end to end implement kar sako.aapka google garness engineering 2.0,open AI ki harness engineering ko use karna ha,apko mera prompt , mera decision , mera apke to do sabko docs mein rakhna ha jo ki kabhi bhina ho source of truth code press rehenge isliye docs chote rahenge .
+technology MERN use karna kyuki m soch raha tha ki kya ham issa cloudflare ke free stack per DNS record banega ,apko mein API key dunga cloudflare ki apko mein cloudflare ka MCB ya install karna ha aapko koi samasya ha toh mera se puchna hamesha truthful rahenge.
