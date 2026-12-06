@@ -1,5 +1,15 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
+import {
+  getUserIdFromRequest,
+  isValidCorrectIndex,
+  jsonError,
+  parseJsonBody,
+} from "./apiHelpers.ts";
+import { BackendStore } from "./backendStore.ts";
 import {
   canPlayNormalGame,
   canPlayStudyGame,
@@ -90,4 +100,83 @@ test("zip puzzle enforces sequential checkpoints, allows rewind, and solves alon
     assert.equal(rewound.length, 4);
     assert.equal(isZipSolved(puzzle, rewound), false);
   }
+});
+
+test("BackendStore persists state, custom MCQs, and blocked apps across instances", async () => {
+  const tempDb = path.join(os.tmpdir(), `eys-test-${Date.now()}.json`);
+  try {
+    const store1 = new BackendStore(tempDb);
+    const apps = await store1.listApps("student-1");
+    assert.equal(apps.length, 2);
+
+    await store1.toggleApp(apps[0].id, false, "student-1");
+    const createdQ = await store1.createQuestion({
+      userId: "student-1",
+      subject: "Physics",
+      question: "SI unit of force?",
+      options: ["Joule", "Newton", "Watt", "Pascal"],
+      correctIndex: 1,
+    });
+    const completedState = await store1.completeGame("student-1", "study", 1_000_000);
+    assert.equal(completedState.studyGamesPlayed, 1);
+    assert.equal(completedState.reelsSecondsRemaining, 300);
+
+    // Reload from disk in a fresh BackendStore instance
+    const store2 = new BackendStore(tempDb);
+    const reloadedApps = await store2.listApps("student-1");
+    assert.equal(reloadedApps[0].isBlocked, false);
+
+    const reloadedQuestions = await store2.listQuestions("student-1");
+    assert.ok(reloadedQuestions.some((q) => q.id === createdQ.id));
+
+    const deleted = await store2.deleteQuestion(createdQ.id, "student-1");
+    assert.equal(deleted, true);
+
+    const deltaState = await store2.adjustStateDeltas("student-2", 10, 3, 1_000_000);
+    assert.equal(deltaState.reelsSecondsRemaining, 420);
+    const reset = await store2.resetState("student-2", 1_000_000);
+    assert.equal(reset.reelsSecondsRemaining, 0);
+
+    const upserted = await store2.upsertApp({
+      userId: "student-1",
+      packageName: "com.zhiliaoapp.musically",
+      appName: "TikTok",
+    });
+    assert.equal(upserted.isBlocked, true);
+    assert.equal(await store2.deleteApp(upserted.id, "student-1"), true);
+  } finally {
+    if (fs.existsSync(tempDb)) fs.unlinkSync(tempDb);
+  }
+});
+
+test("apiHelpers validate JSON bodies, userId extraction, and correctIndex", async () => {
+  const validReq = new Request("http://localhost/api/state?userId=alice", {
+    method: "POST",
+    body: JSON.stringify({ userId: "bob", action: "reset" }),
+  });
+  const parsed = await parseJsonBody(validReq);
+  assert.deepEqual(parsed, { userId: "bob", action: "reset" });
+  assert.equal(getUserIdFromRequest(validReq, parsed), "alice");
+
+  const bodyOnlyReq = new Request("http://localhost/api/state", {
+    method: "POST",
+    body: JSON.stringify({ userId: "bob" }),
+  });
+  const bodyParsed = await parseJsonBody(bodyOnlyReq);
+  assert.equal(getUserIdFromRequest(bodyOnlyReq, bodyParsed), "bob");
+
+  const badReq = new Request("http://localhost/api/state", {
+    method: "POST",
+    body: "not-json",
+  });
+  assert.equal(await parseJsonBody(badReq), null);
+
+  assert.equal(isValidCorrectIndex(0), true);
+  assert.equal(isValidCorrectIndex(3), true);
+  assert.equal(isValidCorrectIndex(4), false);
+  assert.equal(isValidCorrectIndex("1"), false);
+
+  const errRes = jsonError("Bad input", 422);
+  assert.equal(errRes.status, 422);
+  assert.deepEqual(await errRes.json(), { error: "Bad input" });
 });

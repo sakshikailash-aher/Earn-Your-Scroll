@@ -30,12 +30,21 @@ import {
 type ActiveView = "dashboard" | "normal_game" | "study_game" | "question_bank";
 type SimulatedApp = "Instagram" | "YouTube";
 
+interface BlockedAppItem {
+  id: string;
+  packageName: string;
+  appName: string;
+  isBlocked: boolean;
+}
+
 const STORAGE_STATE_KEY = "eys_quota_state_v1";
 const STORAGE_QUESTIONS_KEY = "eys_study_questions_v1";
 
 export function EarnYourScrollDashboard() {
   const [snapshot, setSnapshot] = useState<DailyQuotaSnapshot>(() => createInitialSnapshot());
   const [questions, setQuestions] = useState<StudyQuestion[]>(STARTER_QUESTIONS);
+  const [blockedApps, setBlockedApps] = useState<BlockedAppItem[]>([]);
+  const [backendSynced, setBackendSynced] = useState<boolean | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [view, setView] = useState<ActiveView>("dashboard");
   const [simulatedOverlayApp, setSimulatedOverlayApp] = useState<SimulatedApp | null>(null);
@@ -55,6 +64,38 @@ export function EarnYourScrollDashboard() {
     } catch {
       // Ignore malformed localStorage entries
     }
+
+    let cancelled = false;
+    async function hydrateFromBackend() {
+      try {
+        const [stateRes, questionsRes, appsRes] = await Promise.all([
+          fetch("/api/state"),
+          fetch("/api/questions"),
+          fetch("/api/apps"),
+        ]);
+        if (!stateRes.ok || !questionsRes.ok || !appsRes.ok) {
+          if (!cancelled) setBackendSynced(false);
+          return;
+        }
+        const [stateData, questionsData, appsData] = await Promise.all([
+          stateRes.json() as Promise<DailyQuotaSnapshot>,
+          questionsRes.json() as Promise<StudyQuestion[]>,
+          appsRes.json() as Promise<BlockedAppItem[]>,
+        ]);
+        if (cancelled) return;
+        setSnapshot(normalizeForDate(stateData));
+        if (Array.isArray(questionsData)) setQuestions(questionsData);
+        if (Array.isArray(appsData)) setBlockedApps(appsData);
+        setBackendSynced(true);
+      } catch {
+        if (!cancelled) setBackendSynced(false);
+      }
+    }
+
+    void hydrateFromBackend();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -91,6 +132,96 @@ export function EarnYourScrollDashboard() {
     const now = Date.now();
     setSnapshot((prev) => recordGameCompleted(prev, choice, now));
     setNowMs(now);
+
+    void fetch("/api/state", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "complete_game", choice }),
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const updated = (await res.json()) as DailyQuotaSnapshot;
+        setSnapshot(normalizeForDate(updated));
+        setBackendSynced(true);
+      })
+      .catch(() => setBackendSynced(false));
+  }
+
+  function handleAddQuestion(q: StudyQuestion) {
+    setQuestions((prev) => [q, ...prev]);
+
+    void fetch("/api/questions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        subject: q.subject,
+        question: q.question,
+        options: q.options,
+        correctIndex: q.correctIndex,
+      }),
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const created = (await res.json()) as StudyQuestion;
+        setQuestions((prev) => prev.map((item) => (item.id === q.id ? created : item)));
+        setBackendSynced(true);
+      })
+      .catch(() => setBackendSynced(false));
+  }
+
+  function handleDeleteQuestion(id: string) {
+    setQuestions((prev) => prev.filter((item) => item.id !== id));
+
+    void fetch(`/api/questions?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    })
+      .then((res) => {
+        if (res.ok) setBackendSynced(true);
+      })
+      .catch(() => setBackendSynced(false));
+  }
+
+  function handleResetStarters() {
+    void fetch("/api/questions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "restore_starters" }),
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          setQuestions(STARTER_QUESTIONS);
+          return;
+        }
+        const restored = (await res.json()) as StudyQuestion[];
+        if (Array.isArray(restored)) setQuestions(restored);
+        setBackendSynced(true);
+      })
+      .catch(() => {
+        setQuestions(STARTER_QUESTIONS);
+        setBackendSynced(false);
+      });
+  }
+
+  function handleToggleApp(app: BlockedAppItem) {
+    const nextBlocked = !app.isBlocked;
+    setBlockedApps((prev) =>
+      prev.map((item) => (item.id === app.id ? { ...item, isBlocked: nextBlocked } : item))
+    );
+
+    void fetch("/api/apps", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: app.id, isBlocked: nextBlocked }),
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const updated = (await res.json()) as BlockedAppItem;
+        setBlockedApps((prev) =>
+          prev.map((item) => (item.id === updated.id ? updated : item))
+        );
+        setBackendSynced(true);
+      })
+      .catch(() => setBackendSynced(false));
   }
 
   return (
@@ -229,9 +360,26 @@ export function EarnYourScrollDashboard() {
             {/* Android + Edge Info Card */}
             <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900 p-6">
               <div>
-                <h2 className="text-lg font-bold text-white">
-                  Android App &amp; Edge API Status
-                </h2>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-lg font-bold text-white">
+                    Android App &amp; Edge API Status
+                  </h2>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                      backendSynced === true
+                        ? "bg-emerald-500/20 text-emerald-300"
+                        : backendSynced === false
+                          ? "bg-amber-500/20 text-amber-300"
+                          : "bg-slate-800 text-slate-400"
+                    }`}
+                  >
+                    {backendSynced === true
+                      ? "API Connected"
+                      : backendSynced === false
+                        ? "Local Cache"
+                        : "Syncing..."}
+                  </span>
+                </div>
                 <p className="mt-2 text-sm leading-relaxed text-slate-300">
                   To enforce blocking over Instagram and YouTube on a physical Android phone, the
                   repository includes the native Kotlin + Jetpack Compose app in{" "}
@@ -248,25 +396,45 @@ export function EarnYourScrollDashboard() {
                   </code>
                   .
                 </p>
+
+                {blockedApps.length > 0 && (
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {blockedApps.map((app) => (
+                      <button
+                        key={app.id}
+                        type="button"
+                        onClick={() => handleToggleApp(app)}
+                        className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                          app.isBlocked
+                            ? "border-rose-500/50 bg-rose-950/50 text-rose-200 hover:bg-rose-900/60"
+                            : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-600"
+                        }`}
+                      >
+                        {app.appName}: {app.isBlocked ? "Blocked" : "Allowed"}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="mt-5 flex flex-wrap gap-2 text-xs">
-                <a
-                  href="/api/health"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-slate-300 hover:border-indigo-500"
-                >
-                  GET /api/health
-                </a>
-                <a
-                  href="/api/rules"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-slate-300 hover:border-indigo-500"
-                >
-                  GET /api/rules
-                </a>
+                {[
+                  "/api/health",
+                  "/api/rules",
+                  "/api/state",
+                  "/api/questions",
+                  "/api/apps",
+                ].map((endpoint) => (
+                  <a
+                    key={endpoint}
+                    href={endpoint}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-slate-300 hover:border-indigo-500"
+                  >
+                    GET {endpoint}
+                  </a>
+                ))}
               </div>
             </div>
           </section>
@@ -295,9 +463,9 @@ export function EarnYourScrollDashboard() {
         {view === "question_bank" && (
           <QuestionBankPanel
             questions={questions}
-            onAdd={(q) => setQuestions((prev) => [...prev, q])}
-            onDelete={(id) => setQuestions((prev) => prev.filter((item) => item.id !== id))}
-            onResetStarters={() => setQuestions(STARTER_QUESTIONS)}
+            onAdd={handleAddQuestion}
+            onDelete={handleDeleteQuestion}
+            onResetStarters={handleResetStarters}
           />
         )}
       </div>

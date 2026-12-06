@@ -28,3 +28,5 @@ DELIVERABLES:
 Pehle sirf overlay wala part banao. Jab wo chal jaye, tab games aur timer add karna.
 aap pura plan banake implement karna ha taki jab mwin ok bolu toh end to end implement kar sako.aapka google garness engineering 2.0,open AI ki harness engineering ko use karna ha,apko mera prompt , mera decision , mera apke to do sabko docs mein rakhna ha jo ki kabhi bhina ho source of truth code press rehenge isliye docs chote rahenge .
 technology MERN use karna kyuki m soch raha tha ki kya ham issa cloudflare ke free stack per DNS record banega ,apko mein API key dunga cloudflare ki apko mein cloudflare ka MCB ya install karna ha aapko koi samasya ha toh mera se puchna hamesha truthful rahenge.
+
+angrazkarpathy LLM vite ke according mera docs bana do
